@@ -551,6 +551,30 @@ mw storage presign loja-uploads novo.csv --upload --content-type text/csv
 mw storage rm loja-uploads produtos/antigo.jpg
 ```
 
+## E-mail
+
+```sh
+mw email                                       # standing, limits, domains, and where apps connect
+mw email domains add loja.com.br               # the DNS records to publish, named as your DNS panel wants them
+mw email domains setup loja.com.br             # publishes them in one go when the zone is on our DNS
+mw email domains check loja.com.br --wait      # looks at the domain's own nameservers until it is verified
+mw email keys create loja-producao --domain loja.com.br    # the key is shown this once
+mw email keys create ci --sandbox              # captured in the sandbox, never delivered
+MW_EMAIL_KEY=mws_live_… mw email send --from app@loja.com.br --to ana@exemplo.com --subject Oi --text 'Olá'
+mw email send --from app@loja.com.br --to ana@exemplo.com --template pedido-confirmado --data @pedido.json
+mw email activity --to ana@exemplo.com         # what happened to the mail to her
+mw email message <id>                          # its timeline, the servers' replies verbatim
+mw email status                                # bounce, complaint and block rates beside the lines that restrict and pause
+mw email suppressions --reason hard_bounce
+mw email templates create 'Pedido confirmado' --alias pedido-confirmado --subject 'Pedido {{pedido}}' --html-file pedido.html
+mw email webhooks add https://loja.com.br/hooks/email --event email.bounced --event email.complained
+mw email sandbox clear --yes && npm test && mw email sandbox -o json   # a test suite's mail, read back
+```
+
+`mw email send` uses a sending key (`--key` or `MW_EMAIL_KEY`), never your API token: it talks to
+the sending API, the same one your applications use. Everything else needs a token with `email:read`,
+`email:write` or `email:delete` (`mw login` asks for every scope your account can grant).
+
 ## Money
 
 ```sh

@@ -98,8 +98,9 @@ func TestAListAliasReadsTheGroupsOwnFlags(t *testing.T) {
 func TestListAliasesOnlyWhereTheBareFormLists(t *testing.T) {
 	root := NewRoot(&App{Version: "test", In: strings.NewReader(""), Out: io.Discard, Err: io.Discard})
 	for _, name := range listingGroups {
-		c, _, err := root.Find([]string{name, "list"})
-		if err != nil || c.Name() != "list" || c.Parent().Name() != name {
+		path := strings.Fields(name)
+		c, _, err := root.Find(append(path, "list"))
+		if err != nil || c.Name() != "list" || c.Parent().Name() != path[len(path)-1] {
 			t.Fatalf("mw %s list: %v", name, err)
 		}
 	}
@@ -125,12 +126,12 @@ func TestListAliasesOnlyWhereTheBareFormLists(t *testing.T) {
 func TestEveryListingGroupHasAListForm(t *testing.T) {
 	root := NewRoot(&App{Version: "test", In: strings.NewReader(""), Out: io.Discard, Err: io.Discard})
 	for _, name := range listingGroups {
-		group, _, err := root.Find([]string{name})
+		group, _, err := root.Find(strings.Fields(name))
 		if err != nil || group == root {
 			t.Errorf("%s: no such group", name)
 			continue
 		}
-		list, _, err := root.Find([]string{name, "list"})
+		list, _, err := root.Find(append(strings.Fields(name), "list"))
 		if err != nil || list == group || list.Name() != "list" {
 			t.Errorf("mw %s list: not a command", name)
 		}

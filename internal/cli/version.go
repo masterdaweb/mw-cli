@@ -43,6 +43,7 @@ func addGroups(root *cobra.Command) {
 		{"security", "Security:", []string{"security"}},
 		{"apps", "Serverless apps:", []string{"projects", "services", "init", "link", "status", "open", "deploy", "redeploy", "restart", "rollback", "deployments", "logs", "scale", "run", "env", "domains", "bindings", "volume", "templates", "launch", "groups", "registry", "metrics", "alerts", "egress", "outbound-ips", "drains"}},
 		{"data", "Databases and storage:", []string{"db", "redis", "storage"}},
+		{"email", "E-mail:", []string{"email"}},
 		{"billing", "Billing:", []string{"subscriptions", "invoices", "wallet", "usage"}},
 		{"account", "Account:", []string{"login", "logout", "whoami", "activity", "webhooks", "version"}},
 	}
