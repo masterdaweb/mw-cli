@@ -80,6 +80,7 @@ func NewRoot(a *App) *cobra.Command {
 		envCmd(a), domainsCmd(a), bindingsCmd(a), volumeCmd(a),
 		dbCmd(a, "db", ""), dbCmd(a, "redis", "valkey"),
 		storageCmd(a), walletCmd(a), usageCmd(a), templatesCmd(a), launchCmd(a),
+		emailCmd(a),
 		groupsCmd(a), registryCmd(a),
 		metricsCmd(a), alertsCmd(a), egressCmd(a), outboundCmd(a), drainsCmd(a), webhooksCmd(a),
 		// Infrastructure: VPS instances and what surrounds them.

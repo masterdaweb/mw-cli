@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -21,6 +22,8 @@ var listingGroups = []string{
 	"registry", "groups", "deployments", "domains", "drains", "env", "alerts",
 	"storage", "images", "plans", "regions", "addons", "orders", "dns", "rdns",
 	"outbound-ips", "invoices", "activity",
+	// A group under another names its path.
+	"email domains", "email keys", "email templates", "email webhooks", "email suppressions", "email sandbox",
 }
 
 // addListAliases gives each listing group a hidden `list` subcommand (and
@@ -28,7 +31,7 @@ var listingGroups = []string{
 // with the same flags.
 func addListAliases(root *cobra.Command) {
 	for _, name := range listingGroups {
-		group, _, err := root.Find([]string{name})
+		group, _, err := root.Find(strings.Fields(name))
 		if err != nil || group == root || group.RunE == nil {
 			continue
 		}
