@@ -344,11 +344,16 @@ func TestInstanceISOAttachAndDetach(t *testing.T) {
 		"attached_at": "2026-10-26T12:00:00Z", "ejects_at": "2026-10-27T12:00:00Z"}
 	f.answer("POST /v1/instances/24377/iso", 200, attached)
 	out, _, err := run(t, srv, t.TempDir(), "instances", "iso", "attach", "24377", "alpine-3.20")
-	if err != nil || !strings.Contains(out, "reboot it to boot from the ISO") || !strings.Contains(out, "ejected on its own") {
+	if err != nil || !strings.Contains(out, "boots from the ISO on every start") || !strings.Contains(out, "If it was running it was restarted") || !strings.Contains(out, "ejected on its own") {
 		t.Fatalf("attach: %q, %v", out, err)
 	}
-	if jsonOf(t, f.last("POST /v1/instances/24377/iso").Body)["image_id"] != iso["id"] {
+	sent := jsonOf(t, f.last("POST /v1/instances/24377/iso").Body)
+	if sent["image_id"] != iso["id"] {
 		t.Error("attached the wrong image")
+	}
+	// No --boot: nothing sent, so the API's own default applies.
+	if _, ok := sent["boot"]; ok {
+		t.Errorf("sent a boot mode nobody chose: %v", sent)
 	}
 	if _, _, err := run(t, srv, t.TempDir(), "instances", "iso", "attach", "24377", "debian-12"); err == nil || !strings.Contains(err.Error(), "not an ISO") {
 		t.Fatalf("a disk image: %v", err)
@@ -385,5 +390,99 @@ func TestInstanceISOAttachAndDetach(t *testing.T) {
 	out, _, err = run(t, srv, t.TempDir(), "instances", "iso", "24377")
 	if err != nil || !strings.Contains(out, "No ISO in web-1 (24377)'s drive") {
 		t.Fatalf("iso get: %q, %v", out, err)
+	}
+}
+
+func TestInstanceISOAttachBootModes(t *testing.T) {
+	f, srv := newFakeAPI(t)
+	f.answer("GET /v1/instances/24377", 200, instanceJSON("24377", "web-1", "running"))
+	iso := map[string]interface{}{"id": "0192f5c4-3b7a-7cc1-9a51-6b1f9c4d2e30", "name": "debian-13", "filename": "debian.iso", "kind": "iso", "status": "ready", "instance_count": 0, "created_at": "2026-10-20T12:00:00Z"}
+	f.answer("GET /v1/images", 200, map[string]interface{}{"object": "list", "data": []interface{}{iso}})
+	attached := func(boot string, used interface{}) map[string]interface{} {
+		return map[string]interface{}{"object": "iso_attachment", "instance_id": "24377", "attached": true, "image_id": iso["id"], "image_name": "debian-13",
+			"attached_at": "2026-12-08T12:00:00Z", "ejects_at": "2026-12-10T12:00:00Z", "boot": boot, "boot_once_used": used}
+	}
+	posts := func() int {
+		n := 0
+		for _, c := range f.calls {
+			if c.Method == "POST" {
+				n++
+			}
+		}
+		return n
+	}
+
+	// Install: the one-time boot.
+	f.answer("POST /v1/instances/24377/iso", 200, attached("iso_once", false))
+	out, _, err := run(t, srv, t.TempDir(), "instances", "iso", "attach", "24377", "debian-13", "--boot", "iso_once")
+	if err != nil || !strings.Contains(out, "next start boots the ISO; the ones after that, its disk") {
+		t.Fatalf("iso_once: %q, %v", out, err)
+	}
+	sent := jsonOf(t, f.last("POST /v1/instances/24377/iso").Body)
+	if sent["boot"] != "iso_once" {
+		t.Errorf("iso_once body: %v", sent)
+	}
+	if _, ok := sent["boot_order"]; ok {
+		t.Errorf("sent an order with a preset: %v", sent)
+	}
+
+	// Media only: says nothing restarts.
+	f.answer("POST /v1/instances/24377/iso", 200, attached("disk", nil))
+	out, _, err = run(t, srv, t.TempDir(), "instances", "iso", "attach", "24377", "debian-13", "--boot", "disk")
+	if err != nil || !strings.Contains(out, "keeps booting from its disk") || !strings.Contains(out, "was not restarted") || strings.Contains(out, "was restarted, and") {
+		t.Fatalf("disk: %q, %v", out, err)
+	}
+
+	// Custom: the order goes as a list, spaces and empty entries dropped.
+	f.answer("POST /v1/instances/24377/iso", 200, attached("custom", nil))
+	out, _, err = run(t, srv, t.TempDir(), "instances", "iso", "attach", "24377", "debian-13", "--boot", "custom", "--boot-order", " ide2, scsi0,,")
+	if err != nil || !strings.Contains(out, "boots in the order ide2, scsi0") {
+		t.Fatalf("custom: %q, %v", out, err)
+	}
+	sent = jsonOf(t, f.last("POST /v1/instances/24377/iso").Body)
+	order, _ := sent["boot_order"].([]interface{})
+	if sent["boot"] != "custom" || len(order) != 2 || order[0] != "ide2" || order[1] != "scsi0" {
+		t.Errorf("custom body: %v", sent)
+	}
+
+	// Refused before the API is asked anything.
+	before := posts()
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--boot", "first"}, "say one of iso_once, iso, disk, custom"},
+		{[]string{"--boot", "custom"}, "--boot custom needs --boot-order"},
+		{[]string{"--boot", "iso_once", "--boot-order", "ide2"}, "--boot-order goes with --boot custom"},
+		{[]string{"--boot-order", "ide2"}, "--boot-order goes with --boot custom"},
+	} {
+		args := append([]string{"instances", "iso", "attach", "24377", "debian-13"}, c.args...)
+		if _, _, err := run(t, srv, t.TempDir(), args...); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v: %v", c.args, err)
+		}
+	}
+	if posts() != before {
+		t.Error("an invalid --boot reached the API")
+	}
+
+	// `iso get` says how it boots, and when the one boot was spent.
+	f.answer("GET /v1/instances/24377/iso", 200, attached("iso_once", true))
+	out, _, err = run(t, srv, t.TempDir(), "instances", "iso", "24377")
+	if err != nil || !strings.Contains(out, "once — used: it starts from its disk") {
+		t.Fatalf("get iso_once used: %q, %v", out, err)
+	}
+	f.answer("GET /v1/instances/24377/iso", 200, attached("iso_once", false))
+	out, _, _ = run(t, srv, t.TempDir(), "instances", "iso", "24377")
+	if !strings.Contains(out, "once — its next start boots the ISO") {
+		t.Errorf("get iso_once pending: %q", out)
+	}
+	// An API that does not say: no Boot line at all, rather than a guess.
+	old := attached("", nil)
+	delete(old, "boot")
+	delete(old, "boot_once_used")
+	f.answer("GET /v1/instances/24377/iso", 200, old)
+	out, _, _ = run(t, srv, t.TempDir(), "instances", "iso", "24377")
+	if strings.Contains(out, "Boot") {
+		t.Errorf("a boot line from an API that did not say: %q", out)
 	}
 }

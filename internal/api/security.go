@@ -185,4 +185,10 @@ type ISOAttachment struct {
 	ImageName  *string `json:"image_name"`
 	AttachedAt *string `json:"attached_at"`
 	EjectsAt   *string `json:"ejects_at"`
+	// Boot is how the ISO takes part in the boot: iso_once, iso, disk or
+	// custom. Null with nothing attached, and from an API older than it.
+	Boot *string `json:"boot"`
+	// BootOnceUsed: with boot iso_once, whether its one boot was spent (the
+	// instance starts from its disk again). Null otherwise.
+	BootOnceUsed *bool `json:"boot_once_used"`
 }

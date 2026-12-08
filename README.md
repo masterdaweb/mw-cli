@@ -134,7 +134,8 @@ mw custom-images upload debian-12.qcow2 --name debian-12 --wait
 mw custom-images update debian-12 --cloud-init --default-username debian
 mw custom-images                                  # yours, with their state; `get`, `quota`, `delete`
 mw instances create --plan c2m4 --custom-image debian-12
-mw instances iso attach web-1 alpine-3.20         # an ISO in the drive; reboot to boot from it
+mw instances iso attach web-1 alpine-3.20 --boot iso_once   # install: boot the ISO once, then the disk
+mw instances iso attach web-1 virtio-win --boot disk        # media only: drivers, no restart
 mw instances iso detach web-1
 ```
 
