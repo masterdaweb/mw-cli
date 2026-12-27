@@ -1,4 +1,4 @@
-# Releases of `mw`: `git tag v1.2.3 && goreleaser release --clean`.
+# Releases of `mw`, run by .github/workflows/release.yml on each push to main.
 # One static binary per system (no cgo), archives with checksums, and the
 # Homebrew formula pushed to the tap. install.sh and the npm package download
 # these same archives and check them against checksums.txt.
@@ -76,6 +76,10 @@ docker_manifests:
       - "ghcr.io/masterdaweb/mw-cli:{{ .Version }}-amd64"
       - "ghcr.io/masterdaweb/mw-cli:{{ .Version }}-arm64"
     skip_push: auto
+
+# A release run again after it failed halfway replaces what it had uploaded.
+release:
+  replace_existing_artifacts: true
 
 checksum:
   name_template: checksums.txt

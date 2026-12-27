@@ -602,14 +602,25 @@ go build -o mw ./cmd/mw
 go test ./...
 ```
 
-Releases: `git tag vX.Y.Z && goreleaser release --clean` builds every
-system's binary, the archives and their checksums, and updates the Homebrew
-formula. The npm package (`npm/`) fetches the archive of its own version from
-the release.
+### Releases
 
-Pushing a `vX.Y.Z` tag runs all of it in GitHub Actions (`release.yml`): the
-image gets `X.Y.Z` and `latest` (a pre-release never moves `latest`), and the
-npm package is staged for a maintainer to approve on npmjs.com.
+A merge into `main` is a release; nobody tags by hand. `release.yml` runs the
+tests, reads the commits since the last tag and works out the version, then
+makes the tag, every system's binary with its checksums, the image (`X.Y.Z` and
+`latest`), the Homebrew formula and the npm package, which fetches the archive
+of its own version. The commit's prefix says how much the version moves:
+
+| Commit | Version |
+| --- | --- |
+| `feat: …` | minor: 0.6.1 → 0.7.0 |
+| `fix: …`, `perf: …`, or no known prefix | patch: 0.6.1 → 0.6.2 |
+| `feat!: …`, or `BREAKING CHANGE:` in the body | major (minor while 0.x) |
+| `docs:` `test:` `ci:` `chore:` `build:` `refactor:` `style:` | none |
+
+Only commits that change what users receive count (`cmd/`, `internal/`, `npm/`,
+`go.mod`, `go.sum`, `Dockerfile`; not the tests). To force a version, such as
+1.0.0, run the `release` workflow by hand and type it; with no version, it goes
+on with a release that stopped halfway.
 
 The console's Cloud Shell runs this image by DIGEST, not by `latest`: its pod
 receives the customer's token, so the cluster admits only the exact image it
