@@ -492,15 +492,53 @@ func TestStorageKeysShowTheSecretOnceAndRevokeByName(t *testing.T) {
 	}
 }
 
+// An account that never added credit has no wallet to name: the top-up opens it.
+func TestTheFirstTopupNeedsNoWallet(t *testing.T) {
+	f, srv := newFakeAPI(t)
+	f.answer("GET /v1/serverless/wallet", 200, map[string]interface{}{
+		"subscription_id": nil, "status": "none", "usable_micro_cents": "0", "minimum_for_new_service_micro_cents": "50000000",
+	})
+	f.answer("POST /v1/serverless/wallet/top-ups", 200, map[string]interface{}{"invoice_id": "INV-1", "amount_cents": "5000", "pay_url": "https://pay.example/inv-1", "due_at": "2026-10-27T03:00:00.000Z"})
+	out, _, err := run(t, srv, t.TempDir(), "wallet", "topup", "50")
+	if err != nil || !strings.Contains(out, "https://pay.example/inv-1") {
+		t.Fatalf("%v %q", err, out)
+	}
+	f.answer("GET /v1/serverless/spend-cap", 200, map[string]interface{}{"cap_micro_cents": nil, "action": "WARN", "spent_micro_cents": "0", "period_from": "2026-10-01T00:00:00.000Z", "period_to": "2026-11-01T00:00:00.000Z", "stopped": false})
+	out, _, err = run(t, srv, t.TempDir(), "wallet")
+	if err != nil || !strings.Contains(out, "R$ 0,00") || !strings.Contains(out, "R$ 50,00") {
+		t.Fatalf("%v %q", err, out)
+	}
+}
+
+// An API from before the wallet's own route takes the top-up as any subscription's.
+func TestTopupOnAnOlderAPIGoesToTheWalletsSubscription(t *testing.T) {
+	f, srv := newFakeAPI(t)
+	f.answer("POST /v1/serverless/wallet/top-ups", 404, map[string]interface{}{"status": 404, "code": "not_found", "detail": "Cannot POST /v1/serverless/wallet/top-ups"})
+	f.answer("GET /v1/serverless/wallet", 200, map[string]interface{}{"subscription_id": "sub-1", "usable_micro_cents": "0"})
+	f.answer("POST /v1/subscriptions/sub-1/top-ups", 200, map[string]interface{}{"invoice_id": "INV-2", "amount_cents": "2000", "pay_url": "https://pay.example/inv-2", "due_at": "2026-10-27T03:00:00.000Z"})
+	out, _, err := run(t, srv, t.TempDir(), "wallet", "topup", "20")
+	if err != nil || !strings.Contains(out, "https://pay.example/inv-2") {
+		t.Fatalf("%v %q", err, out)
+	}
+	if body := jsonOf(t, f.last("POST /v1/subscriptions/sub-1/top-ups").Body); body["amount_cents"] != float64(2000) {
+		t.Fatalf("sent %v", body)
+	}
+	// A refusal that is not "no such route" is the answer, asked once.
+	f.answer("POST /v1/serverless/wallet/top-ups", 422, map[string]interface{}{"status": 422, "code": "validation_failed", "detail": "the minimum is R$ 20"})
+	if _, _, err = run(t, srv, t.TempDir(), "wallet", "topup", "5"); err == nil || !strings.Contains(err.Error(), "the minimum is R$ 20") {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestWalletTopupRaisesAnInvoiceInCents(t *testing.T) {
 	f, srv := newFakeAPI(t)
 	f.answer("GET /v1/serverless/wallet", 200, map[string]interface{}{"subscription_id": "sub-1", "usable_micro_cents": "12500000", "runway_hours": 30})
-	f.answer("POST /v1/subscriptions/sub-1/top-ups", 200, map[string]interface{}{"invoice_id": "INV-77", "amount_cents": "4990", "pay_url": "https://pay.example/inv-77", "due_at": "2026-10-27T03:00:00.000Z"})
-	out, _, err := run(t, srv, t.TempDir(), "wallet", "topup", "49,90")
+	f.answer("POST /v1/serverless/wallet/top-ups", 200, map[string]interface{}{"invoice_id": "INV-77", "amount_cents": "4990", "pay_url": "https://pay.example/inv-77", "due_at": "2026-10-27T03:00:00.000Z"})
+	out, _, err := run(t, srv, t.TempDir(), "wallet", "topup", "49,90", "--coupon", "OI")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if body := jsonOf(t, f.last("POST /v1/subscriptions/sub-1/top-ups").Body); body["amount_cents"] != float64(4990) {
+	if body := jsonOf(t, f.last("POST /v1/serverless/wallet/top-ups").Body); body["amount_cents"] != float64(4990) || body["coupon_code"] != "OI" {
 		t.Fatalf("sent %v", body)
 	}
 	if !strings.Contains(out, "R$ 49,90") || !strings.Contains(out, "https://pay.example/inv-77") {

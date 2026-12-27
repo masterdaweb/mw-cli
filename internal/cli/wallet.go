@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/big"
+	"net/http"
 	"regexp"
 	"strings"
 	"text/tabwriter"
@@ -67,21 +69,12 @@ func walletCmd(a *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var w api.Wallet
-			if err := c.Do(cmd.Context(), "GET", "/serverless/wallet", nil, nil, &w); err != nil {
-				return err
-			}
 			body := map[string]interface{}{"amount_cents": cents}
 			if coupon != "" {
 				body["coupon_code"] = coupon
 			}
-			var out struct {
-				InvoiceID   string `json:"invoice_id"`
-				AmountCents string `json:"amount_cents"`
-				PayURL      string `json:"pay_url"`
-				DueAt       string `json:"due_at"`
-			}
-			if err := c.Do(cmd.Context(), "POST", "/subscriptions/"+w.SubscriptionID+"/top-ups", nil, body, &out); err != nil {
+			var out topUp
+			if err := topUpServerless(cmd.Context(), c, body, &out); err != nil {
 				return err
 			}
 			return a.print(out, func(t *tabwriter.Writer) {
@@ -96,6 +89,29 @@ func walletCmd(a *App) *cobra.Command {
 	cmd.AddCommand(spendCapCmd(a))
 	cmd.AddCommand(autoRechargeCmd(a))
 	return cmd
+}
+
+type topUp struct {
+	InvoiceID   string `json:"invoice_id"`
+	AmountCents string `json:"amount_cents"`
+	PayURL      string `json:"pay_url"`
+	DueAt       string `json:"due_at"`
+}
+
+// topUpServerless raises the invoice that adds serverless credit; the first
+// one opens the wallet. An API from before that route (404) opened the wallet
+// by reading it, and took its top-up as any subscription's.
+func topUpServerless(ctx context.Context, c *api.Client, body map[string]interface{}, out *topUp) error {
+	err := c.Do(ctx, "POST", "/serverless/wallet/top-ups", nil, body, out)
+	var p *api.Problem
+	if err == nil || !errors.As(err, &p) || p.Status != http.StatusNotFound {
+		return err
+	}
+	var w api.Wallet
+	if c.Do(ctx, "GET", "/serverless/wallet", nil, nil, &w) != nil || w.SubscriptionID == "" {
+		return err
+	}
+	return c.Do(ctx, "POST", "/subscriptions/"+w.SubscriptionID+"/top-ups", nil, body, out)
 }
 
 // rechargeState says whether a top-up goes out on its own, and of how much.
