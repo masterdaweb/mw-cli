@@ -332,7 +332,9 @@ type Logs struct {
 	Truncated bool      `json:"truncated"`
 }
 
-// Wallet is the serverless credit every product here is paid from.
+// Wallet is the serverless credit every product here is paid from. An account
+// that never added credit has none yet: Status is "none" and SubscriptionID
+// empty, until its first top-up.
 type Wallet struct {
 	SubscriptionID       string  `json:"subscription_id"`
 	Status               string  `json:"status"`
